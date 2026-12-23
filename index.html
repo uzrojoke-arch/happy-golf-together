@@ -26,15 +26,21 @@ canvas{width:100%;display:block;border-radius:10px}
 <input id="em" type="email" placeholder="이메일" aria-label="이메일" autocomplete="email">
 <input id="pw" type="password" placeholder="비밀번호 (6자 이상)" aria-label="비밀번호" autocomplete="current-password">
 <div class="row"><button id="in">이메일 로그인</button><button id="up">회원가입</button></div>
+<button id="guest" style="width:100%;margin-top:8px">게스트로 플레이</button>
+<small>게스트는 친구 대결을 할 수 없고, 기록은 이 기기에만 저장됩니다.</small>
 <p id="am" aria-live="polite">불러오는 중입니다</p></section>
 <main hidden>
 <div class="row" style="justify-content:space-between"><small id="who"></small><button id="out">로그아웃</button></div>
 <div class="row" style="justify-content:space-between"><h1>대한민국 필드 골프</h1><b id="coin"></b></div>
 <div class="row"><button id="bHome">코스 찾기</button><button id="bShop">클럽 상점</button></div>
 
-<section id="home"><div class="item" style="display:block"><b>친구 대결</b>
-<div class="row"><select id="vc" aria-label="대결 코스" style="flex:1;padding:10px"></select><button id="mk1" class="p">방 만들기</button></div>
-<div class="row"><input id="code" placeholder="초대 코드 6자리" aria-label="초대 코드" maxlength="6" style="flex:1;width:auto;margin:0"><button id="join">참가</button></div>
+<section id="home"><p id="gnote" hidden>게스트 플레이 중입니다. 친구 대결은 로그인 후 이용할 수 있습니다.</p>
+<div id="vs" class="item" style="display:block"><b>친구 대결</b>
+<div class="row"><input id="nk" maxlength="10" aria-label="닉네임" placeholder="닉네임 (2~10자)" style="flex:1;width:auto;margin:0"><button id="nksave">닉네임 저장</button></div>
+<div>내 친구 코드: <b id="mycode">불러오는 중</b></div>
+<div class="row"><input id="fc" maxlength="6" aria-label="친구 코드" placeholder="친구 코드 6자리" style="flex:1;width:auto;margin:0"><button id="fadd">친구 추가</button></div>
+<div class="row"><small>대결 코스</small><select id="vc" aria-label="대결 코스" style="flex:1;padding:10px"></select></div>
+<div id="fl"></div>
 <div id="vm" aria-live="polite"></div></div><input id="q" placeholder="지역명 검색 (예: 경기, 용인, 제주)" aria-label="지역명 검색"><div id="list"></div><small>골프장 이름과 지역은 실제이며, 홀 모양과 거리는 게임용으로 새로 만든 것입니다.</small></section>
 <section id="shop" hidden></section>
 <section id="game" hidden>
@@ -169,6 +175,12 @@ onkeydown=e=>{if($('game').hidden||/INPUT|SELECT|BUTTON/.test(e.target.tagName))
 // 상점에서 돌아오기
 const back=document.createElement('button');back.textContent='라운드로 돌아가기';back.onclick=()=>{if(H){show('game')}};$('bShop').after(back);
 list();save();requestAnimationFrame(loop);
+$('guest').onclick=()=>{window.guest=true;
+ S={coin:0,own:[0]};try{S=JSON.parse(localStorage.golf_guest)||S}catch(e){}
+ window.onSave=()=>{try{localStorage.golf_guest=JSON.stringify(S)}catch(e){}};save();
+ $('auth').hidden=true;document.querySelector('main').hidden=false;
+ $('vs').hidden=true;$('gnote').hidden=false;
+ $('who').textContent='게스트';$('out').textContent='로그인하기';$('out').onclick=()=>location.reload()};
 </script><script type="module">
 const V='https://www.gstatic.com/firebasejs/12.0.0/firebase-';
 const am=document.getElementById('am'),el=id=>document.getElementById(id);
@@ -189,11 +201,12 @@ el('in').onclick=()=>U.signInWithEmailAndPassword(auth,el('em').value,el('pw').v
 el('up').onclick=()=>U.createUserWithEmailAndPassword(auth,el('em').value,el('pw').value).catch(fail);
 el('out').onclick=()=>U.signOut(auth).then(()=>location.reload());
 U.onAuthStateChanged(auth,async user=>{
+ if(window.guest)return;
  window.onSave=null;
  el('auth').hidden=!!user;document.querySelector('main').hidden=!user;
  if(!user){am.textContent='로그인하면 게임을 시작합니다';return}
  el('who').textContent=user.displayName||user.email;
- const nick=(user.displayName||user.email.split('@')[0]).slice(0,20);
+ let nick='골퍼';
  el('vc').innerHTML=COURSES.map((c,i)=>`<option value="${i}">${c[0]} (${c[1]})</option>`).join('');
  let stop=null;
  window.leaveMatch=()=>{stop?.();stop=null;window.onHole=null;el('board').textContent=''};
@@ -205,7 +218,7 @@ U.onAuthStateChanged(auth,async user=>{
   stop=F.onSnapshot(rf,snap=>{
    const all=Object.entries(snap.data().players),me=all.find(p=>p[0]===user.uid)[1],op=all.find(p=>p[0]!==user.uid)?.[1];
    const line=p=>`${p.name}: ${p.scores.length}/3홀, ${fmt(sum(p.scores))}`;
-   let t=`초대 코드 ${code}\n${line(me)}\n${op?line(op):'친구를 기다리는 중'}`;
+   let t=`친구 대결\n${line(me)}\n${op?line(op):'친구를 기다리는 중'}`;
    if(op&&me.scores.length>=3&&op.scores.length>=3){const d=sum(me.scores)-sum(op.scores);t+=`\n${d<0?'승리했습니다!':d>0?'아쉽게 졌습니다':'무승부입니다'}`}
    el('board').textContent=el('vm').textContent=t;
   },vsErr);
@@ -214,24 +227,55 @@ U.onAuthStateChanged(auth,async user=>{
   window.onHole=d=>{scores[hole]=d;F.updateDoc(rf,{[`players.${user.uid}.scores`]:scores}).catch(vsErr)};
  }
  el('vm').style.whiteSpace='pre-line';
- el('mk1').onclick=async()=>{try{
-  const code=Math.random().toString(36).slice(2,8).toUpperCase().padEnd(6,'X');
-  const room={course:+el('vc').value,host:user.uid,players:{[user.uid]:{name:nick,scores:[]}}};
-  await F.setDoc(F.doc(db,'rooms',code),room);play(code,room);
- }catch(e){vsErr(e)}};
- el('join').onclick=async()=>{try{
-  const code=el('code').value.trim().toUpperCase();
-  if(!/^[A-Z0-9]{6}$/.test(code))throw Error('!6자리 코드를 입력해 주세요');
+const newCode=()=>[...crypto.getRandomValues(new Uint8Array(6))].map(n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join('');
+ const uid=user.uid,prof=F.doc(db,'profiles',uid),link=(a,b)=>F.doc(db,'friends',a,'list',b);
+ async function challenge(fid){try{
+  const code=newCode(),course=+el('vc').value;
+  const room={course,host:uid,players:{[uid]:{name:nick,scores:[]}}};
+  await F.setDoc(F.doc(db,'rooms',code),room);
+  const w=F.writeBatch(db),data={added:true,room:code,course};
+  w.set(link(uid,fid),data);w.set(link(fid,uid),data);await w.commit();play(code,room);
+ }catch(e){vsErr(e)}}
+ async function join(code){try{
   const rf=F.doc(db,'rooms',code);
   const room=await F.runTransaction(db,async tx=>{
    const d=(await tx.get(rf)).data();
-   if(!d)throw Error('!해당 코드의 방이 없습니다');
-   if(!d.players[user.uid]){
+   if(!d)throw Error('!대결 방이 없습니다');
+   if(!d.players[uid]){
     if(Object.keys(d.players).length>=2)throw Error('!이미 두 명이 참가한 방입니다');
-    d.players[user.uid]={name:nick,scores:[]};tx.update(rf,{players:d.players})}
+    d.players[uid]={name:nick,scores:[]};tx.update(rf,{players:d.players})}
    return d});
   play(code,room);
- }catch(e){vsErr(e)}};
+ }catch(e){vsErr(e)}}
+ const btn=(text,fn)=>{const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b};
+ (async()=>{try{
+  let p=(await F.getDoc(prof)).data();
+  if(!p){
+   p={nick:'골퍼'+Math.floor(1000+Math.random()*9000),code:newCode()};
+   const w=F.writeBatch(db);w.set(F.doc(db,'codes',p.code),{uid});w.set(prof,p);await w.commit()}
+  nick=p.nick;el('nk').value=nick;el('mycode').textContent=p.code;el('who').textContent=nick;
+  el('nksave').onclick=async()=>{const v=el('nk').value.trim();
+   if(v.length<2||v.length>10){el('vm').textContent='닉네임은 2~10자로 입력해 주세요';return}
+   try{await F.setDoc(prof,{nick:v,code:p.code});nick=v;el('who').textContent=v;el('vm').textContent='닉네임을 저장했습니다'}catch(e){vsErr(e)}};
+  el('fadd').onclick=async()=>{try{
+   const c=el('fc').value.trim().toUpperCase();
+   if(!/^[A-Z0-9]{6}$/.test(c))throw Error('!6자리 친구 코드를 입력해 주세요');
+   const fid=(await F.getDoc(F.doc(db,'codes',c))).data()?.uid;
+   if(!fid)throw Error('!없는 친구 코드입니다');
+   if(fid===uid)throw Error('!내 코드는 추가할 수 없습니다');
+   const w=F.writeBatch(db);w.set(link(uid,fid),{added:true},{merge:true});w.set(link(fid,uid),{added:true},{merge:true});await w.commit();
+   el('fc').value='';el('vm').textContent='친구를 추가했습니다';
+  }catch(e){vsErr(e)}};
+  F.onSnapshot(F.collection(db,'friends',uid,'list'),async snap=>{try{
+   const rows=await Promise.all(snap.docs.map(async d=>{
+    const f=d.data(),name=(await F.getDoc(F.doc(db,'profiles',d.id))).data()?.nick||'알 수 없음';
+    const row=document.createElement('div'),t=document.createElement('b');row.className='row';t.textContent=name;t.style.flex=1;row.append(t);
+    if(f.room)row.append(btn('참가·이어하기 ('+COURSES[f.course][0]+')',()=>join(f.room)));
+    row.append(btn('새 대결 신청',()=>challenge(d.id)));return row}));
+   el('fl').replaceChildren(...rows);if(!rows.length)el('fl').textContent='아직 친구가 없습니다';
+  }catch(e){vsErr(e)}},vsErr);
+ }catch(e){el('mycode').textContent='불러오기 실패';vsErr(e)}})();
+
  const key='golf_'+user.uid,ref=F.doc(db,'users',user.uid);
  let data,cloud=true;
  try{data=(await F.getDoc(ref)).data()}catch(e){cloud=false;el('who').textContent+=' (클라우드 저장 안 됨, 이 기기에만 저장)'}

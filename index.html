@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>대한민국 필드 골프</title>
+<meta name="claude:search" content="국내 실제 골프장 이름을 지역명으로 골라 치는 3D 시점 골프게임. 3번 터치로 스윙하고, 코인을 모아 골프채를 산다. 골프 시뮬레이션 게임.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{--bg:#eef3ea;--fg:#14281d;--card:#fff;--ac:#1f6b45;--on:#fff;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1c15;--fg:#e8f0e6;--card:#1a2b21;--ac:#7fd09d;--on:#0f1c15;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1c15;--fg:#e8f0e6;--card:#1a2b21;--ac:#7fd09d;--on:#0f1c15;color-scheme:dark}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,"Apple SD Gothic Neo",sans-serif}
+main{max-width:640px;margin:auto;padding:12px}
+h1{font-size:24px;margin:4px 0}
+button,input{font:inherit;border-radius:8px;border:1px solid var(--ac);padding:9px 12px;background:var(--card);color:var(--fg)}
+button.p{background:var(--ac);color:var(--on);font-weight:700}
+input{width:100%;margin:8px 0}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--card);padding:10px;border-radius:8px;margin:6px 0}
+canvas{width:100%;display:block;border-radius:10px}
+#meter{position:relative;height:26px;background:var(--card);border:1px solid var(--ac);margin:8px 0}
+#meter i{position:absolute;top:0;bottom:0}
+[hidden]{display:none!important}
+</style></head><body><section id="auth" style="max-width:360px;margin:auto;padding:24px 12px">
+<h1>대한민국 필드 골프</h1>
+<button id="g" class="p" style="width:100%">Google로 로그인</button>
+<input id="em" type="email" placeholder="이메일" aria-label="이메일" autocomplete="email">
+<input id="pw" type="password" placeholder="비밀번호 (6자 이상)" aria-label="비밀번호" autocomplete="current-password">
+<div class="row"><button id="in">이메일 로그인</button><button id="up">회원가입</button></div>
+<p id="am" aria-live="polite">불러오는 중입니다</p></section>
+<main hidden>
+<div class="row" style="justify-content:space-between"><small id="who"></small><button id="out">로그아웃</button></div>
+<div class="row" style="justify-content:space-between"><h1>대한민국 필드 골프</h1><b id="coin"></b></div>
+<div class="row"><button id="bHome">코스 찾기</button><button id="bShop">클럽 상점</button></div>
+
+<section id="home"><input id="q" placeholder="지역명 검색 (예: 경기, 용인, 제주)" aria-label="지역명 검색"><div id="list"></div><small>골프장 이름과 지역은 실제이며, 홀 모양과 거리는 게임용으로 새로 만든 것입니다.</small></section>
+<section id="shop" hidden></section>
+<section id="game" hidden>
+<div id="info"></div>
+<canvas id="cv" width="640" height="560"></canvas>
+<div id="meter"><i style="left:9%;width:2px;background:red"></i><i id="pow" style="left:10%;background:var(--ac);opacity:.35"></i><i id="mk" style="left:10%;width:4px;background:var(--fg)"></i></div>
+<div class="row"><button id="L" aria-label="왼쪽 조준">◀</button><button id="R" aria-label="오른쪽 조준">▶</button><select id="club" aria-label="클럽 선택" style="flex:1;padding:10px"></select><button id="sw" class="p" style="min-width:110px">스윙</button></div>
+<div id="msg" aria-live="polite"></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const COURSES=[["남서울CC","경기 성남"],["안양CC","경기 군포"],["레이크사이드CC","경기 용인"],["해슬리 나인브릿지","경기 여주"],["잭니클라우스GC 코리아","인천 송도"],["클럽72","인천 영종도"],["라비에벨CC","강원 춘천"],["휘닉스CC","강원 평창"],["우정힐스CC","충남 천안"],["군산CC","전북 군산"],["파인비치 골프링크스","전남 해남"],["대구CC","경북 경산"],["사우스케이프 오너스","경남 남해"],["아시아드CC","부산 기장"],["클럽 나인브릿지","제주 서귀포"],["핀크스GC","제주 서귀포"]];
+// 이름, 비거리(m), 가격, 좌우 오차, 탄도
+const CLUBS=[["기본 드라이버",200,0,1,24],["프로 드라이버",240,600,.6,28],["3번 우드",190,300,.7,24],["5번 아이언",160,200,.55,26],["7번 아이언",135,200,.45,28],["9번 아이언",115,150,.4,30],["피칭웨지",90,200,.35,30],["샌드웨지",60,200,.35,22],["퍼터",30,150,.25,0]];
+let S={coin:0,own:[0]};
+try{S=JSON.parse(localStorage.golf)||S}catch(e){}
+const save=()=>{try{localStorage.golf=JSON.stringify(S)}catch(e){}$('coin').textContent='🪙 '+S.coin;window.onSave?.()};
+function show(n){for(const s of['home','shop','game'])$(s).hidden=s!==n}
+function list(){const q=$('q').value.trim();const r=COURSES.filter(c=>(c[1]+c[0]).includes(q));
+$('list').innerHTML=r.map(c=>`<div class="item"><span><b>${c[0]}</b><br><small>${c[1]}</small></span><button data-c="${COURSES.indexOf(c)}">라운드 시작</button></div>`).join('')||'<p>검색 결과가 없습니다. 경기, 강원, 제주처럼 입력해 보세요.</p>'}
+function shop(){$('shop').innerHTML=CLUBS.map((c,i)=>`<div class="item"><span><b>${c[0]}</b><br><small>최대 ${c[1]}m, 정확도 ${Math.round((1.2-c[3])*100)}</small></span><button data-b="${i}" ${S.own.includes(i)||S.coin<c[2]?'disabled style="opacity:.5"':''}>${S.own.includes(i)?'보유 중':'🪙 '+c[2]}</button></div>`).join('');show('shop')}
+
+const cv=$('cv'),g=cv.getContext('2d');
+let H,course,hole,ball,aim,strokes,total,state='idle',club=0,mt=0,power=0,fly,last=0;
+let seed=1;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const cx=z=>{const t=Math.max(0,Math.min(1,z/H.L));return 2*t*(1-t)*H.mx+t*t*H.px};
+function makeHole(){seed=(course+1)*997+hole*7919;rnd();rnd();
+const par=[4,3,5][hole],L=par==3?130+rnd()*40:par==4?300+rnd()*60:430+rnd()*60;
+H={par,L,mx:rnd()*90-45,px:rnd()*50-25,wx:rnd()*6-3,wz:rnd()*4-2,trees:[],bunk:[],water:null};
+for(let z=10;z<L+40;z+=13)for(const s of[-1,1])H.trees.push([cx(z)+s*(33+rnd()*22),z+rnd()*8,6+rnd()*6]);
+for(const s of[-1,1])if(rnd()<.8)H.bunk.push([H.px+s*(13+rnd()*3),L-rnd()*14,5]);
+if(par>3){H.bunk.push([cx(190)+(rnd()<.5?-18:18),190,7]);if(rnd()<.6)H.water=[cx(L*.7)+(rnd()<.5?-27:27),L*.7,16,28]}
+ball={x:0,z:0};strokes=0;setup()}
+const dPin=()=>Math.hypot(H.px-ball.x,H.L-ball.z);
+function lie(x,z){if(Math.hypot(x-H.px,z-H.L)<13)return'그린';
+if(H.bunk.some(b=>Math.hypot(x-b[0],z-b[1])<b[2]))return'벙커';
+const w=H.water;if(w&&((x-w[0])/w[2])**2+((z-w[1])/w[3])**2<1)return'해저드';
+const d=Math.abs(x-cx(z));return d>55||z<-10||z>H.L+50?'OB':d<19&&z<H.L+8?'페어웨이':'러프'}
+function setup(){state='idle';
+const own=[...S.own].sort((a,b)=>a-b),d=dPin();
+if(lie(ball.x,ball.z)=='그린')club=own.includes(8)?8:own[0];
+else{const f=own.filter(i=>i!=8);club=f.filter(i=>CLUBS[i][1]>=d).sort((a,b)=>CLUBS[a][1]-CLUBS[b][1])[0]??f.sort((a,b)=>CLUBS[b][1]-CLUBS[a][1])[0]}
+$('club').innerHTML=own.map(i=>`<option value="${i}" ${i==club?'selected':''}>${CLUBS[i][0]}</option>`).join('');
+const tz=Math.min(H.L,ball.z+CLUBS[club][1]);
+aim=d<=CLUBS[club][1]+40?Math.atan2(H.px-ball.x,H.L-ball.z):Math.atan2(cx(tz)-ball.x,tz-ball.z);
+$('pow').style.width=0;$('mk').style.left='10%';$('sw').textContent='스윙';info()}
+function info(){const l=lie(ball.x,ball.z),m=l=='그린'?30:CLUBS[club][1];
+$('info').innerHTML=`<b>${COURSES[course][0]}</b> ${hole+1}번 홀 파${H.par}, ${strokes+1}타째<br>핀까지 ${Math.round(dPin())}m (${l}), 최대 힘 ${m}m, 바람 ${H.wx>0?'→':'←'}${Math.abs(H.wx).toFixed(1)} ${H.wz>0?'뒷':'맞'}바람 ${Math.abs(H.wz).toFixed(1)}`}
+
+function swing(){if(state=='idle'){state='up';mt=0;$('msg').textContent='원하는 힘에서 다시 누르세요';$('sw').textContent='힘 결정'}
+else if(state=='up'){power=Math.max(.03,mt);state='down';$('sw').textContent='임팩트';$('msg').textContent='빨간 선에서 누르면 똑바로 갑니다'}
+else if(state=='down')hit(mt)}
+function hit(err){const c=CLUBS[club],l=lie(ball.x,ball.z);strokes++;
+const e=Math.max(-.2,Math.min(.2,err))*c[3];
+const from={x:ball.x,z:ball.z};
+if(l=='그린'){const a=aim-e*.35,v=Math.sqrt(2*4*30*power*(club==8?1:1+(Math.random()-.5)*.15));fly={from,t:0,roll:1,vx:Math.sin(a)*v,vz:Math.cos(a)*v}}
+else{let f=l=='벙커'?(club==7?.95:.45):l=='러프'?.8:1;if(ball.z>0&&club<2)f*=.85;
+const D=c[1]*power*f,a=aim-e*.6,air=power*(c[4]/28);
+fly={from,t:0,dur:1.2+1.8*power,D,a,h:c[4]*power,side:-e*D*.5+H.wx*4*air,wz:H.wz*4*air}}
+state='fly';$('msg').textContent=Math.abs(err)<.02?'굿샷!':err>0?'왼쪽으로 감겼습니다':'오른쪽으로 밀렸습니다';
+if(Math.abs(err)<.02)S.coin+=5,save()}
+function step(dt){if(state=='up'){mt+=dt*.8;if(mt>=1){mt=1;power=1;state='down';$('sw').textContent='임팩트'}}
+else if(state=='down'){mt-=dt*.9;if(mt<-.2)hit(-.2)}
+if(state=='up'||state=='down'){$('mk').style.left=(10+mt*88)+'%';$('pow').style.width=(state=='up'?mt:power)*88+'%'}
+if(state!='fly')return;const f=fly;
+if(f.roll){const v=Math.hypot(f.vx,f.vz),n=Math.max(0,v-4*dt*(lie(ball.x,ball.z)=='그린'?1:2.5));
+ball.x+=f.vx*dt;ball.z+=f.vz*dt;f.vx*=n/v||0;f.vz*=n/v||0;
+if(Math.hypot(ball.x-H.px,ball.z-H.L)<.9&&n<7)return holed();
+if(n<.1)rest()}
+else{f.t=Math.min(1,f.t+dt/f.dur);const t=f.t,s=Math.sin(f.a),c=Math.cos(f.a);
+ball.x=f.from.x+s*f.D*t+c*f.side*t*t;ball.z=f.from.z+c*f.D*t-s*f.side*t*t+f.wz*t*t;ball.y=4*f.h*t*(1-t);
+const tree=ball.y<8&&t>.08&&H.trees.some(q=>Math.hypot(q[0]-ball.x,q[1]-ball.z)<2.5);
+if(tree){$('msg').textContent='나무에 맞았습니다';ball.y=0;rest()}
+else if(t==1){ball.y=0;const l=lie(ball.x,ball.z);
+if(l=='벙커'||l=='해저드'||l=='OB')return rest();
+const v=(l=='그린'?4:l=='러프'?5:9)*(club<2?1:.5);f.roll=1;f.vx=s*v;f.vz=c*v}}}
+function rest(){ball.y=0;const l=lie(ball.x,ball.z);
+if(l=='OB'||l=='해저드'){strokes++;ball={...fly.from};$('msg').textContent=l+'! 벌타 1, 원위치에서 다시 칩니다'}
+if(strokes>=10)return holed(true);setup()}
+function holed(giveup){const d=strokes-H.par,win=giveup?5:Math.max(20,80-d*30);S.coin+=win;total+=d;save();
+const name=giveup?'홀 포기':strokes==1?'홀인원':({'-3':'알바트로스','-2':'이글','-1':'버디',0:'파',1:'보기',2:'더블보기'}[d]||'+'+d);
+state='done';ball={x:H.px,z:H.L-3};
+$('msg').textContent=`${name}! 코인 ${win} 획득`+(hole==2?` 라운드 종료, 합계 ${total>0?'+':''}${total}`:'');
+$('sw').textContent=hole==2?'코스 선택':'다음 홀'}
+
+let cam={x:0,z:0};
+function tr(x,z){const dx=x-cam.x,dz=z-cam.z,s=Math.sin(aim),c=Math.cos(aim);return[dx*c-dz*s,dx*s+dz*c]}
+const pr=(r,f,y=0)=>[320+r*520/f,190+(4.5-y)*520/f];
+function poly(pts,color){const p=pts.map(q=>tr(q[0],q[1])),o=[];
+p.forEach((a,i)=>{const b=p[(i+1)%p.length];if(a[1]>=2)o.push(a);if((a[1]>=2)!=(b[1]>=2)){const k=(2-a[1])/(b[1]-a[1]);o.push([a[0]+(b[0]-a[0])*k,2])}});
+if(o.length<3)return;g.fillStyle=color;g.beginPath();o.forEach(q=>g.lineTo(...pr(...q)));g.fill()}
+const oval=(x,z,a,b,col)=>poly([...Array(24)].map((_,i)=>[x+a*Math.cos(i*.262),z+b*Math.sin(i*.262)]),col);
+function draw(){cam={x:ball.x-Math.sin(aim)*9,z:ball.z-Math.cos(aim)*9};
+let k=g.createLinearGradient(0,0,0,190);k.addColorStop(0,'#4f8fd0');k.addColorStop(1,'#dcecf5');g.fillStyle=k;g.fillRect(0,0,640,190);
+g.fillStyle='#6f8f8a';g.beginPath();g.moveTo(0,190);for(let x=0;x<=640;x+=40)g.lineTo(x,160+Math.sin(x*.021+course+aim*4)*18);g.lineTo(640,190);g.fill();
+g.fillStyle='#3f6b30';g.fillRect(0,190,640,370);
+for(let z=-12,i=0;z<H.L+8;z+=12,i++){const a=cx(z),b=cx(z+12);poly([[a-19,z],[a+19,z],[b+19,z+12],[b-19,z+12]],i%2?'#5b9a3f':'#67a848')}
+if(H.water)oval(...H.water,'#3b7fb5');
+oval(H.px,H.L,13,13,'#8fd06a');H.bunk.forEach(b=>oval(b[0],b[1],b[2],b[2],'#e4d29a'));
+const items=H.trees.map(t=>[...tr(t[0],t[1]),t[2]]);items.push([...tr(H.px,H.L),0]);
+items.filter(t=>t[1]>4).sort((a,b)=>b[1]-a[1]).forEach(([r,f,h])=>{const[x,y]=pr(r,f),u=520/f;
+if(h){g.fillStyle='#5a3d28';g.fillRect(x-u*.3,y-u*h*.4,u*.6,u*h*.4);for(let i=0;i<3;i++){g.fillStyle=['#1f4a2a','#285c33','#33703d'][i];g.beginPath();g.moveTo(x-u*h*(.3-i*.05),y-u*h*(.25+i*.22));g.lineTo(x,y-u*h*(.65+i*.22));g.lineTo(x+u*h*(.3-i*.05),y-u*h*(.25+i*.22));g.fill()}}
+else{const p=Math.max(30,u*2.5);g.fillStyle='#111';g.beginPath();g.ellipse(x,y,Math.max(3,u*.3),Math.max(1,u*.08),0,0,7);g.fill();g.fillStyle='#fff';g.fillRect(x-1,y-p,2,p);g.fillStyle='#d8342c';g.beginPath();g.moveTo(x,y-p);g.lineTo(x+p*.35,y-p*.87);g.lineTo(x,y-p*.74);g.fill()}});
+const[r,f]=tr(ball.x,ball.z),[sx,sy]=pr(r,f),[bx,by]=pr(r,f,ball.y||0),R=Math.max(2,.1*520/f);
+g.fillStyle='#0004';g.beginPath();g.ellipse(sx,sy,R,R*.4,0,0,7);g.fill();g.fillStyle='#fff';g.beginPath();g.arc(bx,by-R,R,0,7);g.fill();
+if(state!='fly'&&state!='done'){ // 골퍼
+const sw=state=='up'?mt:state=='down'?Math.max(0,mt):0,hx=sx-46,hy=sy-92;
+g.lineCap='round';const ln=(a,b,c,d,w,col)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()};
+ln(hx-12,sy,hx,sy-55,13,'#26344a');ln(hx+16,sy,hx,sy-55,13,'#26344a');ln(hx,sy-55,hx+4,hy,24,'#e9e9ee');
+g.fillStyle='#d9a47c';g.beginPath();g.arc(hx+8,hy-22,13,0,7);g.fill();g.fillStyle='#c33';g.fillRect(hx-6,hy-37,28,9);
+const an=1.0+sw*3.2,hdx=hx+6+Math.cos(an)*30,hdy=hy+12+Math.sin(an)*30;ln(hx+4,hy+8,hdx,hdy,8,'#d9a47c');ln(hdx,hdy,hdx+Math.cos(an-.15*sw)*55,hdy+Math.sin(an)*55,3,'#ddd')}
+// 미니맵
+const s=130/(H.L+30),m=(x,z)=>[580+x*s,150-z*s];g.fillStyle='#0008';g.fillRect(530,8,100,156);
+const dot=(x,z,rad,col)=>{g.fillStyle=col;g.beginPath();g.arc(...m(x,z),rad,0,7);g.fill()};
+for(let z=0;z<H.L;z+=8)dot(cx(z),z,Math.max(3,19*s),'#67a848');
+if(H.water)dot(H.water[0],H.water[1],H.water[2]*s,'#3b7fb5');dot(H.px,H.L,5,'#bdf29a');dot(ball.x,ball.z,3,'#fff')}
+
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(H&&!$('game').hidden){step(dt);draw()}requestAnimationFrame(loop)}
+$('q').oninput=list;
+$('list').onclick=e=>{const c=e.target.dataset.c;if(c==null)return;course=+c;hole=0;total=0;show('game');makeHole();$('msg').textContent='◀▶로 조준하고 스윙을 누르세요'};
+$('shop').onclick=e=>{const i=+e.target.dataset.b;if(e.target.dataset.b==null||S.own.includes(i)||S.coin<CLUBS[i][2])return;S.coin-=CLUBS[i][2];S.own.push(i);save();shop();if(H&&state=='idle')setup()};
+$('bShop').onclick=()=>{if(state=='idle'||state=='done'||!H)shop()};
+$('bHome').onclick=()=>{show('home')};
+$('club').onchange=e=>{if(state=='idle'){club=+e.target.value;info()}e.target.blur()};
+const turn=d=>{if(state=='idle')aim+=d*(lie(ball.x,ball.z)=='그린'?.01:.035)};
+$('L').onclick=()=>turn(-1);$('R').onclick=()=>turn(1);
+function act(){if(state=='done'){if(hole==2){H=null;state='idle';show('home')}else{hole++;makeHole();$('msg').textContent=''}}else swing()}
+$('sw').onpointerdown=act;
+$('sw').onclick=e=>{if(!e.detail)act()};
+onkeydown=e=>{if($('game').hidden||/INPUT|SELECT|BUTTON/.test(e.target.tagName))return;if(e.code=='Space'){e.preventDefault();act()}if(e.code=='ArrowLeft')turn(-1);if(e.code=='ArrowRight')turn(1)};
+// 상점에서 돌아오기
+const back=document.createElement('button');back.textContent='라운드로 돌아가기';back.onclick=()=>{if(H){show('game')}};$('bShop').after(back);
+list();save();requestAnimationFrame(loop);
+</script><script type="module">
+const V='https://www.gstatic.com/firebasejs/12.0.0/firebase-';
+const am=document.getElementById('am'),el=id=>document.getElementById(id);
+try{
+const [A,U,F]=await Promise.all(['app','auth','firestore'].map(n=>import(V+n+'.js')));
+const app=A.initializeApp({apiKey:"AIzaSyAspQKcTmY3bKeKSUU3srK0SmTRjvWOmzc",authDomain:"happy-golf-together.firebaseapp.com",projectId:"happy-golf-together",storageBucket:"happy-golf-together.firebasestorage.app",messagingSenderId:"160987092717",appId:"1:160987092717:web:73fa14005a6357f0e25ee4",measurementId:"G-QW5JC7EWB4"});
+import(V+'analytics.js').then(m=>m.getAnalytics(app)).catch(()=>{});
+const auth=U.getAuth(app),db=F.getFirestore(app);
+const fail=e=>{const c=e.code||'';am.textContent=
+c.includes('invalid-credential')?'이메일 또는 비밀번호가 맞지 않습니다':
+c.includes('email-already')?'이미 가입된 이메일입니다':
+c.includes('weak-password')?'비밀번호는 6자 이상이어야 합니다':
+c.includes('invalid-email')?'이메일 형식을 확인해 주세요':
+c.includes('unauthorized-domain')?'Firebase 콘솔에서 이 도메인을 승인해 주세요':
+c.includes('operation-not-allowed')?'Firebase 콘솔에서 이 로그인 방식을 켜 주세요':'로그인 실패: '+(c||e.message)};
+el('g').onclick=()=>U.signInWithPopup(auth,new U.GoogleAuthProvider()).catch(fail);
+el('in').onclick=()=>U.signInWithEmailAndPassword(auth,el('em').value,el('pw').value).catch(fail);
+el('up').onclick=()=>U.createUserWithEmailAndPassword(auth,el('em').value,el('pw').value).catch(fail);
+el('out').onclick=()=>U.signOut(auth).then(()=>location.reload());
+U.onAuthStateChanged(auth,async user=>{
+ window.onSave=null;
+ el('auth').hidden=!!user;document.querySelector('main').hidden=!user;
+ if(!user){am.textContent='로그인하면 게임을 시작합니다';return}
+ el('who').textContent=user.displayName||user.email;
+ const key='golf_'+user.uid,ref=F.doc(db,'users',user.uid);
+ let data,cloud=true;
+ try{data=(await F.getDoc(ref)).data()}catch(e){cloud=false;el('who').textContent+=' (클라우드 저장 안 됨, 이 기기에만 저장)'}
+ try{data=data||JSON.parse(localStorage.getItem(key))}catch(e){}
+ S=data||{coin:0,own:[0]};
+ window.onSave=()=>{try{localStorage.setItem(key,JSON.stringify(S))}catch(e){}
+  if(cloud)F.setDoc(ref,{coin:S.coin,own:S.own}).catch(()=>{el('who').textContent='클라우드 저장에 실패했습니다'})};
+ save();
+});
+}catch(e){am.textContent='Firebase를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.'}
+</script></body></html>
